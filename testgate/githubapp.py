@@ -9,6 +9,7 @@ import hmac
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from testgate import diffsource
@@ -16,6 +17,14 @@ from testgate import diffsource
 DEFAULT_URL = "http://127.0.0.1:3200"
 REPORT_URL = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/r/[A-Za-z0-9_-]{43}$")
 BATCH_CHARS = 600000   # 한 번에 받는 본문 크기(파일 크기 합계). github-app의 한 응답 상한(100만 자)보다 작게 둔다
+
+
+# http·https만 여는 opener. urlopen 기본 opener와 달리 file:·ftp:·data: 처리기와 리다이렉트 처리기가 없다.
+# 서명한 요청이 다른 주소로 다시 보내지지 않도록 3xx는 응답 오류로 다룬다.
+_OPENER = urllib.request.OpenerDirector()
+for _handler in (urllib.request.ProxyHandler(), urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(),
+                 urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
+    _OPENER.add_handler(_handler)
 
 
 class GithubAppError(diffsource.DiffSourceError):
@@ -31,6 +40,9 @@ class GithubApp:
     def __init__(self, url=DEFAULT_URL, secret="", timeout=30, now=time.time):
         if not secret:
             raise GithubAppError("github_app_secret이 설정되어 있지 않다")
+        parts = urllib.parse.urlsplit(url) if isinstance(url, str) else None
+        if parts is None or parts.scheme not in ("http", "https") or not parts.netloc:
+            raise GithubAppError("github_app_url은 http 또는 https 주소여야 한다")
         self.url = url.rstrip("/")
         self.secret = secret
         self.timeout = timeout
@@ -48,7 +60,7 @@ class GithubApp:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with _OPENER.open(request, timeout=self.timeout) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             code = ""

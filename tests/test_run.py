@@ -165,6 +165,13 @@ class GithubAppTest(Base):
         with self.assertRaises(githubapp.GithubAppError):
             githubapp.GithubApp("http://x", "")
 
+    def test_only_http_and_https_addresses_are_accepted(self):
+        for url in ("file:///etc/passwd", "ftp://example.com", "data:,x", "127.0.0.1:3200", "http://", "", None):
+            with self.subTest(url=url):
+                with self.assertRaises(githubapp.GithubAppError):
+                    githubapp.GithubApp(url, SECRET)
+        self.assertEqual(githubapp.GithubApp("https://example.com/", SECRET).url, "https://example.com")
+
     def test_comment_returns_url(self):
         url = self.app.post_comment("alice/r", 3, "본문", "d-1")
         self.assertTrue(url.endswith("issuecomment-9"))
